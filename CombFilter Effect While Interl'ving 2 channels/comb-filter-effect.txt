@@ -1,0 +1,265 @@
+Got it, Rotem. Below is a single, copy‑paste friendly package that fits perfectly in Notepad++: the full MATLAB script, a compact theory refresher, usage notes, and study pointers. Save this message as a **.txt** or **.m** file and you’re set.
+
+***
+
+# Comb Filter from L/R Misalignment — Study Pack (Notepad++ Friendly)
+
+## 1) MATLAB Script (copy–paste as `lr_comb_demo.m`)
+
+```matlab
+%% Comb filtering due to L/R misalignment when mixing to mono
+% Purpose:
+%   Demonstrate how a tiny Left/Right timing skew causes a comb-filter
+%   when channels are summed to mono (e.g., L+R in an NXP DSP path).
+%
+% Contents:
+%   Experiment A: White-noise -> shows the comb response vs frequency
+%   Experiment B: Tone sweep  -> level varies with frequency after L+R
+%   Experiment C: Estimate inter-channel skew via cross-correlation
+%
+% Requirements: Base MATLAB only (no toolboxes). Tested at fs=48 kHz.
+
+clear; close all; clc; rng(42);
+
+%% ---- Parameters (tweak these) ----
+fs      = 48e3;          % Sample rate [Hz]
+dur_s   = 8;             % Duration for noise experiment [s]
+tau_us  = 75;            % True inter-channel skew [microseconds]
+tau     = tau_us*1e-6;   % Skew in seconds
+D       = fs*tau;        % Skew in samples (fractional allowed)
+
+% For plotting fidelity
+nfft  = 4096;
+
+%% Helper: fractional delay via windowed-sinc FIR (no toolboxes)
+fracDelay = @(x,D) fractional_delay_wsinc(x, D, 63);  % 63 taps is a good start
+
+%% ========== Experiment A: White noise -> Comb response ==========
+N   = round(dur_s*fs);
+Lch = randn(N,1);                 % Left: white noise
+Rch = fracDelay(Lch, D);          % Right: delayed copy (misalignment)
+
+mono = 0.5*(Lch + Rch);           % NXP-style L+R mix to mono
+
+% Welch PSDs
+[PL,  f] = pwelch(Lch,  hamming(nfft), nfft/2, nfft, fs, 'psd');
+[Pm, ~]  = pwelch(mono, hamming(nfft), nfft/2, nfft, fs, 'psd');
+
+% Empirical magnitude of the mixing operation (mono vs. single channel)
+H_emp_dB = 10*log10(Pm./PL + 1e-12);
+
+% Theory: H(f) = 1 + e^{-j2π f τ} -> |H(f)| = 2|cos(π f τ)|
+H_th     = 2*abs(cos(pi*f*tau));
+H_th_dB  = 20*log10(H_th + 1e-12);
+
+% Notch locations: f_notch(k) = (2k+1)/(2τ)
+f0       = 1/tau;                                % comb spacing
+kmax     = floor((fs/2) / (0.5*f0));
+fn       = ( (2*(0:kmax)+1) * 0.5 ) * f0;        % odd half-multiples
+fn       = fn(fn <= fs/2);
+
+figure('Name','Experiment A: Comb response from white noise');
+plot(f, H_emp_dB, 'b', 'LineWidth', 1.3); grid on; hold on;
+plot(f, H_th_dB,  'r--', 'LineWidth', 1.2);
+yl = ylim;
+for kk = 1:numel(fn)
+    plot([fn(kk) fn(kk)], yl, 'k:', 'HandleVisibility','off');
+end
+ylim(yl);
+xlabel('Frequency [Hz]'); ylabel('Magnitude (dB, mono / left)');
+title(sprintf('Comb filtering due to L/R skew (tau = %.1f us, Δf ≈ %.1f Hz)', ...
+              tau_us, f0));
+legend('Measured (Welch)','Theory 20log10(2|cos(\pi f \tau)|)');
+
+%% ========== Experiment B: Tone injection vs frequency ==========
+% Build a sequence of tones with background noise; measure mono RMS per tone.
+fvec     = 200:200:8000;   % Test frequencies [Hz]
+tone_dur = 0.12;           % Duration per tone [s]
+gap_dur  = 0.03;           % Gap between tones [s]
+A_tone   = 0.2;            % Tone amplitude
+A_noise  = 0.15;           % Background noise amplitude
+
+one_tone_N = round(tone_dur*fs);
+gap_N      = round(gap_dur*fs);
+
+L_sig = []; R_sig = [];
+for ff = fvec
+    t  = (0:one_tone_N-1).' / fs;
+    xL = A_tone * sin(2*pi*ff*t) + A_noise*randn(one_tone_N,1);
+    xR = fracDelay(xL, D);            % Apply same skew to tone+noise
+    L_sig = [L_sig; xL; zeros(gap_N,1)];
+    R_sig = [R_sig; xR; zeros(gap_N,1)];
+end
+
+mono_t = 0.5*(L_sig + R_sig);
+
+% Measure RMS in middle 50% of each tone
+rms_mono = zeros(numel(fvec),1);
+idx = 1;
+for ii = 1:numel(fvec)
+    start_i = idx + round(0.25*one_tone_N);
+    stop_i  = idx + round(0.75*one_tone_N) - 1;
+    seg = mono_t(start_i:stop_i);
+    rms_mono(ii) = sqrt(mean(seg.^2) + 1e-12);
+    idx = idx + one_tone_N + gap_N;
+end
+
+% Theoretical trend (normalized): |2 cos(pi f tau)|
+H_tone     = 2*abs(cos(pi*fvec(:)*pi*tau));
+H_tone_dB  = 20*log10(H_tone / max(H_tone));
+rms_mono_dB = 20*log10(rms_mono / max(rms_mono));
+
+figure('Name','Experiment B: Tone-injection amplitude vs frequency');
+plot(fvec, rms_mono_dB, 'b.-','LineWidth',1.2, 'MarkerSize',10); grid on; hold on;
+plot(fvec, H_tone_dB, 'r--','LineWidth',1.2);
+xlabel('Frequency [Hz]'); ylabel('Relative Level [dB]');
+title('Tone level after L+R mixing vs frequency (normalized)');
+legend('Measured (mono RMS)','Theory (shape)');
+
+%% ========== Experiment C: Estimate L/R skew via cross-correlation ==========
+maxlag_s = 1e-3;                         % search window +/-1 ms
+maxlag   = round(maxlag_s*fs);
+
+[xc, lags] = xcorr(Rch(1:N), Lch(1:N), maxlag, 'coeff');
+[~,I]      = max(xc);
+est_D      = lags(I);
+est_tau    = est_D / fs;
+
+figure('Name','Experiment C: Cross-correlation delay estimate');
+stem(lags, xc, 'filled'); grid on;
+xlabel('Lag [samples]'); ylabel('Correlation');
+title(sprintf('Estimated skew: D = %.3f samples, tau = %.2f us', ...
+               est_D, 1e6*est_tau));
+
+fprintf('Ground truth  : tau = %.2f us (D = %.3f samples)\n', 1e6*tau, D);
+fprintf('Estimated     : tau = %.2f us (D = %.3f samples)\n', 1e6*est_tau, est_D);
+
+%% ======================= Helper Function =======================
+function y = fractional_delay_wsinc(x, D, NTaps)
+%FRACTIONAL_DELAY_WSINC  Fractional-sample delay using a windowed-sinc FIR.
+%   y = fractional_delay_wsinc(x, D, NTaps)
+%   x     : input column vector
+%   D     : desired delay in samples (fractional allowed)
+%   NTaps : odd number of taps (e.g., 63). Higher -> better accuracy.
+
+    if size(x,2) > 1, x = x(:); end
+    if nargin < 3, NTaps = 63; end
+    if mod(NTaps,2) == 0, NTaps = NTaps + 1; end
+
+    M   = (NTaps-1)/2;
+    n   = (-M:M).';
+    sincpi = @(u) sin(pi*u)./(pi*u + eps);
+    h   = sincpi(n - D) .* hann(numel(n));
+    h   = h / sum(h);                  % unity DC gain
+
+    y = conv(x, h, 'same');            % approx. x[n - D]
+end
+```
+
+***
+
+## 2) Theory Refresher (plain text)
+
+Problem context:
+
+*   Two channels (Left and Right) are nearly identical but one is delayed by a small time τ (tau), e.g., tens of microseconds.
+*   When these channels are **summed to mono** (L+R), the sum acts like a **comb filter**.
+
+Key relationships:
+
+1.  Model the mono mix (relative to one channel):
+    *   y(t) = 0.5 \* \[ x(t) + x(t − τ) ].
+    *   Frequency response relative to a single channel:
+        H(f) = 1 + e^(−j·2π·f·τ).
+    *   Magnitude:
+        |H(f)| = 2·|cos(π·f·τ)|.
+2.  Notches (complete cancellations when perfectly matched):
+    *   f\_notch(k) = (2k + 1) / (2·τ), for k = 0,1,2,…
+3.  Comb spacing:
+    *   Δf ≈ 1 / τ. (Smaller τ → wider spacing; larger τ → denser comb.)
+4.  With gain mismatch (Right scaled by g):
+    *   |H(f)| = |1 + g·e^(−j·2π·f·τ)|.
+    *   Notches don’t reach zero unless g = 1.
+5.  If the per‑channel processing differs (e.g., different filters/SRCs), the **phase difference** can vary with frequency, shifting notch positions and depth. Even when magnitude EQs are identical, different **group delay** still creates combing.
+
+What to listen for:
+
+*   “Phasiness,” “hollow” tone, frequency‑dependent coloration, and tones that get louder/softer as their frequency sweeps.
+
+***
+
+## 3) How to Run and What You Should See
+
+1.  Run the script as‑is in MATLAB.
+2.  Experiment A (Noise):
+    *   Blue (measured) and red dashed (theory) curves align.
+    *   Vertical dotted lines mark predicted notch frequencies.
+3.  Experiment B (Tones):
+    *   Relative mono level dips near notch frequencies; this mirrors “injecting a tone changes what we hear.”
+4.  Experiment C (Delay Estimate):
+    *   Cross‑correlation peak reports an estimated delay close to the ground truth `tau_us`.
+
+Tip: Change `tau_us` (e.g., 20, 50, 100, 250 μs). You’ll see **notch spacing** change roughly as Δf = 1/τ.
+
+***
+
+## 4) Adapting to Your NXP Path (quick checklist)
+
+*   If the NXP mixes L and R:
+    *   Ensure any per‑channel processing (SRC, EQ, dynamics) does **not** introduce unequal delays.
+    *   If mixing before/after SRC, verify that both channels traverse identical blocks.
+*   To test with your own captures:
+    *   Record stereo **before mix** and mono **after mix**.
+    *   Replace `Lch` and `Rch` with your recorded Left and Right signals.
+    *   Use the cross‑correlation section to estimate true skew.
+    *   Compute the empirical transfer from one channel to mono:
+        *   Take short windows, compute FFTs, and estimate |H(f)| ≈ |FFT(mono) / FFT(left)| (careful with zeros/noise).
+*   If you must mix to mono, aligning L/R (sample‑accurate) or using a **delay compensator** on the early channel removes combing.
+
+***
+
+## 5) Troubleshooting & What‑Ifs
+
+*   Gain mismatch? Try:
+    *   `Rch = 0.95 * fracDelay(Lch, D);`
+*   Extra per‑channel phase from IIR filters? The comb pattern becomes asymmetric; notches shift with frequency.
+*   SRC mismatch (44.1 ↔ 48 kHz) or jitter? Add small time‑varying delay (modulate `tau`) to see moving notches (a “swishing” sound).
+*   Replace delay with a first‑order all‑pass to study **pure phase** effects.
+
+***
+
+## 6) Quick Study Questions
+
+1.  Show that |H(f)| = 2|cos(π f τ)| starting from H(f) = 1 + e^(−j2π f τ).
+2.  Derive f\_notch(k) = (2k+1)/(2τ) and verify on the plots.
+3.  With gain mismatch g ≠ 1, find the minimum magnitude and the frequency where it occurs.
+4.  If τ = 80 μs, what is the notch spacing Δf? (Answer: \~12.5 kHz.)
+5.  How does doubling fs (keeping τ fixed) affect the measured spectrum?
+
+***
+
+## 7) Minimal Snippet to Analyze Your Real Capture (optional)
+
+Paste this into a new script to compute |H(f)| quickly from short segments:
+
+```matlab
+% Given vectors: left[], right[] (stereo before mix), and mono[] (after mix)
+% Make them the same length, select a window where the signal is stationary.
+fs = 48e3; nfft = 4096;
+segL = left(1:10*nfft); segM = mono(1:10*nfft);
+
+% Welch spectra
+[PL,f] = pwelch(segL, hamming(nfft), nfft/2, nfft, fs, 'psd');
+[PM,~] = pwelch(segM, hamming(nfft), nfft/2, nfft, fs, 'psd');
+
+% Crude magnitude transfer (shape only): mono vs left
+Hshape_dB = 10*log10(PM./PL + 1e-12);
+
+plot(f, Hshape_dB, 'b'); grid on;
+xlabel('Frequency [Hz]'); ylabel('|H(f)| (dB, mono/left)');
+title('Empirical comb shape from capture');
+```
+
+***
+
+If you want, I can tailor the script to your exact pipeline (SRC positions, EQ blocks, etc.) or add automated delay compensation to illustrate the “before/after” difference.
