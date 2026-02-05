@@ -1,0 +1,3 @@
+topics in dsp:
+
+- Comb filter effects while mixing 2 channels into a mono channel 
