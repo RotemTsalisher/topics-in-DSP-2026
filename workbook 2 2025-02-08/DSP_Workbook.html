@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DSP Topics Workbook 2</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" async></script>
+  <style>
+    body { font-family: 'Segoe UI', system-ui, sans-serif; max-width: 720px; margin: 2em auto; padding: 0 1.5em; line-height: 1.6; color: #1a1a1a; }
+    h1 { font-size: 1.6em; border-bottom: 2px solid #2563eb; padding-bottom: 0.3em; }
+    h2 { font-size: 1.25em; margin-top: 1.8em; color: #1e40af; }
+    h3 { font-size: 1.1em; margin-top: 1.2em; color: #3730a3; }
+    .date { color: #64748b; font-size: 0.95em; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 1.5em 0; }
+    strong { color: #0f172a; }
+    ul { margin: 0.5em 0; padding-left: 1.5em; }
+    li { margin: 0.35em 0; }
+    .q { font-weight: 600; color: #334155; }
+    .code { font-family: 'Consolas', 'Monaco', monospace; background: #f1f5f9; padding: 0.15em 0.4em; border-radius: 4px; font-size: 0.92em; }
+    .block-math { margin: 1em 0; overflow-x: auto; }
+    @media print { body { max-width: 100%; } }
+  </style>
+</head>
+<body>
+
+<h1>DSP Topics Workbook 2</h1>
+<p>A second set of exercises for: Comb filters (L/R→mono), Omni vs Boom microphones, ADSR envelopes, and AGC.<br>Same topics, different questions—theory, math, code, and explanations.</p>
+<p class="date"><strong>Date:</strong> 2025-02-08</p>
+<hr>
+
+<h2>Topic 1: Comb Filter Effects When Mixing Two Channels to Mono</h2>
+
+<h3>Question 1.1 (Theory + Math)</h3>
+<p class="q"><strong>Q:</strong> For the L+R mono sum with delay τ, \(|H(f)| = 2|\cos(\pi f\tau)|\). Where are the <strong>peak</strong> frequencies (maximum gain) and how are they related to the notch frequencies? Derive \(f_{\text{peak}}(k)\) and the spacing between peaks.</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>Peaks occur when \(|\cos(\pi f\tau)| = 1\), i.e. \(\pi f\tau = k\pi\) for integer \(k\), so \(f = k/\tau\). Thus:</li>
+</ul>
+<div class="block-math">\[
+f_{\text{peak}}(k) = \frac{k}{\tau}, \quad k = 0, 1, 2, \ldots
+\]</div>
+<ul>
+  <li>So peak spacing is \(\Delta f_{\text{peak}} = 1/\tau\), same as notch spacing. Notches sit exactly midway between consecutive peaks: \(f_{\text{notch}}(k) = (2k+1)/(2\tau) = f_{\text{peak}}(k) + 1/(2\tau)\).</li>
+</ul>
+<hr>
+
+<h3>Question 1.2 (Math)</h3>
+<p class="q"><strong>Q:</strong> You measure the first null of the comb at 6.25 kHz. (a) What is the inter-channel delay τ? (b) You want the first null at 4 kHz instead—what τ should you use?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>(a) First null: \(f_{\text{notch}}(0) = 1/(2\tau)\). So \(\tau = 1/(2 f_{\text{notch}}(0)) = 1/(2 \times 6250) = 80\,\mu\text{s}\).</li>
+  <li>(b) For first null at 4 kHz: \(\tau = 1/(2 \times 4000) = 125\,\mu\text{s}\). Larger τ moves the first notch lower and makes the comb denser.</li>
+</ul>
+<hr>
+
+<h3>Question 1.3 (Code)</h3>
+<p class="q"><strong>Q:</strong> Plot the theoretical \(|H(f)|\) in dB for three different delays: \(\tau = 25\), \(50\), and \(100\,\mu\text{s}\) on a single set of axes (e.g. \(f_s = 48\) kHz, \(0 \le f \le f_s/2\)). Compare notch spacing and first-notch frequency for each.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> For each τ compute \(|H(f)| = 2|\cos(\pi f\tau)|\), convert to dB, and plot over the same frequency vector. You should see: smaller τ → wider notch spacing and higher first notch; larger τ → denser comb and lower first notch.</p>
+<hr>
+
+<h3>Question 1.4 (Code + Interpretation)</h3>
+<p class="q"><strong>Q:</strong> Simulate the comb from real signals: generate white noise as the left channel, create the right channel by delaying the left by \(D = \tau f_s\) samples. Form mono as \((L+R)/2\), then estimate the magnitude response by Welch PSD of mono divided by PSD of left. Overlay the theoretical curve \(2|\cos(\pi f\tau)|\) and comment.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Generate L = randn(N), R = delay(L, D), mono = 0.5*(L+R). Use <span class="code">scipy.signal.welch</span>; plot 10 log₁₀(P_mono/P_L) vs frequency and overlay 20 log₁₀(2|cos(π f τ)|). They should match for integer delay.</p>
+<hr>
+
+<h2>Topic 2: "Omni" vs "Boom" Microphones in Recording Names</h2>
+
+<h3>Question 2.1 (Theory)</h3>
+<p class="q"><strong>Q:</strong> In what recording situations would you prefer an <strong>omnidirectional</strong> mic over a <strong>directional (boom)</strong> mic, and when would you prefer the boom? Give two concrete scenarios for each.</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Prefer omni:</strong> (1) Capturing natural room sound or ambience. (2) When the source moves and you want to avoid off-axis coloration. (3) When minimal proximity effect and flat response are more important than rejection.</li>
+  <li><strong>Prefer boom (directional):</strong> (1) Dialogue in noisy environments. (2) When you want a single, focused close perspective. (3) When you need to “reach” the source from a fixed stand without moving the mic into frame.</li>
+</ul>
+<hr>
+
+<h3>Question 2.2 (Theory + Naming)</h3>
+<p class="q"><strong>Q:</strong> Propose a clear <strong>track-naming scheme</strong> for a session that has: one boom mic, two room omnis (left and right), and one lavalier.</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>Example: <span class="code">Boom</span>, <span class="code">Omni_L</span>, <span class="code">Omni_R</span>, <span class="code">Lav</span>. Alternative: <span class="code">Boom_01</span>, <span class="code">Room_L</span>, <span class="code">Room_R</span>, <span class="code">Lav_01</span>. Consistency and clarity of role make editing and Git sharing easier.</li>
+</ul>
+<hr>
+
+<h3>Question 2.3 (Math / Polar Pattern)</h3>
+<p class="q"><strong>Q:</strong> For the cardioid pattern \(r(\theta) = \tfrac{1}{2}(1 + \cos\theta)\), at what angle \(\theta\) (in degrees) is the response <strong>3 dB below</strong> the front response? (Front is \(\theta = 0\), so \(r(0)=1\); find \(\theta\) such that \(r(\theta)/r(0) = 1/\sqrt{2}\).)</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>We need \(r(\theta) = 1/\sqrt{2}\), so \(\tfrac{1}{2}(1 + \cos\theta) = 1/\sqrt{2}\), hence \(\cos\theta = \sqrt{2} - 1 \approx 0.414\). Thus \(\theta \approx \arccos(0.414) \approx 65.5^\circ\). So the “−3 dB” beamwidth is roughly symmetric around the front.</li>
+</ul>
+<hr>
+
+<h3>Question 2.4 (Code)</h3>
+<p class="q"><strong>Q:</strong> For the pattern \(r(\theta) = \alpha + (1-\alpha)\cos\theta\), compute and plot <strong>front-to-back ratio</strong> in dB, i.e. \(20\log_{10}(r(0)/r(\pi))\), as a function of \(\alpha\) for \(\alpha \in [0, 1]\). For \(\alpha = 0.5\) (cardioid), what is the numerical value?</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> \(r(0) = 1\), \(r(\pi) = 2\alpha - 1\). Ratio = \(1/|2\alpha - 1|\) in linear; in dB, \(20\log_{10}(1/|2\alpha-1|)\). For cardioid \(\alpha = 0.5\), \(r(\pi)=0\) so the ratio is infinite (null at rear).</p>
+<hr>
+
+<h2>Topic 3: ADSR Envelope — Theory and Implementations</h2>
+
+<h3>Question 3.1 (Theory)</h3>
+<p class="q"><strong>Q:</strong> How does <strong>shortening the attack time</strong> affect the perceived onset of a note (e.g. “click”, “brightness”)? How do <strong>decay time</strong> and <strong>sustain level</strong> together affect whether a sound feels more “plucked” or “sustained”?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Short attack:</strong> Faster rise to peak → more percussive “click” or brighter attack. <strong>Long attack</strong> softens the start (“swell”).</li>
+  <li><strong>Decay + sustain:</strong> Short decay and <strong>low</strong> sustain → plucked. Long decay and <strong>high</strong> sustain → sustained/pad-like.</li>
+</ul>
+<hr>
+
+<h3>Question 3.2 (Math)</h3>
+<p class="q"><strong>Q:</strong> For an <strong>exponential release</strong> from 1 to 0, \(e(t) = e^{-t/\tau_r}\) (with \(t \ge 0\)). After how many time constants \(T/\tau_r\) does the envelope reach <strong>0.01</strong> (about −40 dB)? Generalize: after how many \(\tau_r\) does it reach \(e^{-n}\)?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>Set \(e^{-T/\tau_r} = 0.01\), so \(T/\tau_r = \ln(100) \approx 4.6\). So after about <strong>4.6 time constants</strong> the release is at −40 dB.</li>
+  <li>To reach \(e^{-n}\): \(e^{-T/\tau_r} = e^{-n}\) ⇒ \(T/\tau_r = n\). So “number of time constants” equals \(n\) for the level \(e^{-n}\).</li>
+</ul>
+<hr>
+
+<h3>Question 3.3 (Code)</h3>
+<p class="q"><strong>Q:</strong> Implement an ADSR that supports <strong>exponential attack</strong> as an option: attack segment \(e(t) = 1 - e^{-t/\tau_a}\) (from 0 to 1) instead of linear. Plot two envelopes on the same axes—one with linear attack and one with exponential attack—and compare the shape.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Define attack time so linear reaches 1 at \(t=A\) and exponential reaches \(1 - e^{-A/\tau_a}\); e.g. choose \(\tau_a = A/3\) so at \(t=A\) exponential is ≈ 0.95. Plot both: exponential is softer at the very start.</p>
+<hr>
+
+<h3>Question 3.4 (Code + Application)</h3>
+<p class="q"><strong>Q:</strong> Generate <strong>two</strong> tones (e.g. 440 Hz): one with a “pluck” ADSR and one with a “pad” ADSR. Plot both <strong>envelopes</strong> and the two <strong>waveforms</strong> in one figure. Describe the audible difference in one sentence.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Build env_pluck and env_pad with different A, D, S, R; form tone = env × sin(2πft). Subplot: envelopes then waveforms. Pluck will decay quickly and sound short and percussive; pad will swell and sustain longer.</p>
+<hr>
+
+<h2>Topic 4: AGC (Automatic Gain Control) — Theory and Implementations</h2>
+
+<h3>Question 4.1 (Theory)</h3>
+<p class="q"><strong>Q:</strong> What is <strong>“pumping”</strong> (or “breathing”) in AGC, and which <strong>parameters</strong> (attack time, release time, hold time, threshold) can help reduce it?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Pumping:</strong> Gain drops when the signal gets loud and rises when it gets quiet, causing audible level “pumping” or “breathing”.</li>
+  <li><strong>Ways to reduce it:</strong> (1) Slower release. (2) Hold time: after increasing gain, hold for a short period before allowing release. (3) Threshold or knee so loud passages don’t trigger as much gain reduction. (4) Balancing attack and release.</li>
+</ul>
+<hr>
+
+<h3>Question 4.2 (Math)</h3>
+<p class="q"><strong>Q:</strong> For the one-pole level smoother \(L[n] = \beta L[n-1] + (1-\beta) u[n]\) with \(u[n]=1\) for \(n \ge 0\) and \(L[-1]=0\), the step response is \(L[n] = 1 - \beta^{n+1}\). How many samples \(n\) does it take for \(L[n]\) to reach <strong>90%</strong> of the final value 1? Express \(n\) in terms of \(\beta\).</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>We need \(1 - \beta^{n+1} = 0.9\), so \(\beta^{n+1} = 0.1\), hence \(n+1 = \ln(0.1)/\ln(\beta)\), and \(n = \frac{-\ln 10}{\ln\beta} - 1\). For \(\beta\) close to 1, \(n \approx 2.3/(1-\beta) - 1\). So “time to 90%” in samples is about \(2.3/(1-\beta)\).</li>
+</ul>
+<hr>
+
+<h3>Question 4.3 (Code)</h3>
+<p class="q"><strong>Q:</strong> Implement an AGC that includes a <strong>hold time</strong>: after the gain <strong>increases</strong>, keep the gain <strong>fixed</strong> for \(H\) samples before allowing it to decrease again. Feed a step-down signal and plot gain vs time with and without hold.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Track “samples since last gain increase”; when gain goes up, set a hold counter to \(H\). While hold &gt; 0, do not apply release. Plot shows a flat “plateau” of gain for \(H\) samples after the step down, then decay.</p>
+<hr>
+
+<h3>Question 4.4 (Code + Interpretation)</h3>
+<p class="q"><strong>Q:</strong> Create a <strong>burst</strong> signal: e.g. 0.5 s silence, 0.5 s of a tone or noise, then 0.5 s silence. Run it through your AGC and plot <strong>input</strong>, <strong>gain</strong>, and <strong>output</strong> vs time. Describe how the gain responds to the burst and the silences.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Build x = [zeros, tone_or_noise, zeros], run through AGC, plot three subplots. During first silence gain may be high; when burst starts, gain drops; during second silence, gain rises. Output should be more level than input.</p>
+<hr>
+
+<h2>Code Exercises File</h2>
+<p>All code for this workbook is in <strong><span class="code">workbook_code_exercises.py</span></strong> in this folder. Run with <span class="code">python workbook_code_exercises.py</span>. Requirements: <span class="code">numpy</span>, <span class="code">matplotlib</span>, <span class="code">scipy</span> (for Topic 1.4 Welch PSD).</p>
+<hr>
+<p><em>End of workbook 2.</em></p>
+
+</body>
+</html>
