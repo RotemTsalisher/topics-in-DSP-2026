@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DSP Topics Workbook</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" async></script>
+  <style>
+    body { font-family: 'Segoe UI', system-ui, sans-serif; max-width: 720px; margin: 2em auto; padding: 0 1.5em; line-height: 1.6; color: #1a1a1a; }
+    h1 { font-size: 1.6em; border-bottom: 2px solid #2563eb; padding-bottom: 0.3em; }
+    h2 { font-size: 1.25em; margin-top: 1.8em; color: #1e40af; }
+    h3 { font-size: 1.1em; margin-top: 1.2em; color: #3730a3; }
+    .date { color: #64748b; font-size: 0.95em; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 1.5em 0; }
+    strong { color: #0f172a; }
+    ul { margin: 0.5em 0; padding-left: 1.5em; }
+    li { margin: 0.35em 0; }
+    .q { font-weight: 600; color: #334155; }
+    .code { font-family: 'Consolas', 'Monaco', monospace; background: #f1f5f9; padding: 0.15em 0.4em; border-radius: 4px; font-size: 0.92em; }
+    .block-math { margin: 1em 0; overflow-x: auto; }
+    @media print { body { max-width: 100%; } }
+  </style>
+</head>
+<body>
+
+<h1>DSP Topics Workbook</h1>
+<p>A practice workbook for: Comb filters (L/R→mono), Omni vs Boom microphones, ADSR envelopes, and AGC.<br>
+Each section has 1–4 questions with explanations, math examples, and code exercises.</p>
+<p class="date"><strong>Date:</strong> 2025-02-08</p>
+<hr>
+
+<h2>Topic 1: Comb Filter Effects When Mixing Two Channels to Mono</h2>
+
+<h3>Question 1.1 (Theory + Math)</h3>
+<p class="q"><strong>Q:</strong> When Left and Right are summed to mono with a small inter-channel delay τ, the frequency response (relative to one channel) is \(H(f) = 1 + e^{-j2\pi f\tau}\). Show that the magnitude is \(|H(f)| = 2|\cos(\pi f \tau)|\), and derive the notch frequencies where cancellation is complete.</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>Write \(e^{-j2\pi f\tau} = \cos(2\pi f\tau) - j\sin(2\pi f\tau)\), so \(H(f) = 1 + \cos(2\pi f\tau) - j\sin(2\pi f\tau)\).</li>
+  <li>Use \(1 + \cos(2\theta) = 2\cos^2\theta\) and \(\sin(2\theta) = 2\sin\theta\cos\theta\):
+    <ul>
+      <li>Real part: \(1 + \cos(2\pi f\tau) = 2\cos^2(\pi f\tau)\)</li>
+      <li>Imaginary part: \(-\sin(2\pi f\tau) = -2\sin(\pi f\tau)\cos(\pi f\tau)\)</li>
+    </ul>
+  </li>
+  <li>So \(H(f) = 2\cos(\pi f\tau)\bigl[\cos(\pi f\tau) - j\sin(\pi f\tau)\bigr] = 2\cos(\pi f\tau)\, e^{-j\pi f\tau}\).</li>
+  <li>Hence \(|H(f)| = 2|\cos(\pi f\tau)|\).</li>
+</ul>
+<p><strong>Notches</strong> occur when \(\cos(\pi f\tau) = 0\), i.e. \(\pi f\tau = \frac{\pi}{2}(2k+1)\), so:</p>
+<div class="block-math">\[
+f_{\text{notch}}(k) = \frac{2k+1}{2\tau}, \quad k = 0,1,2,\ldots
+\]</div>
+<p>The spacing between consecutive notches is \(\Delta f = 1/\tau\). Example: \(\tau = 80\,\mu\text{s} \Rightarrow \Delta f \approx 12.5\,\text{kHz}\), first notch at \(f_0 = 1/(2\tau) \approx 6.25\,\text{kHz}\).</p>
+<hr>
+
+<h3>Question 1.2 (Math)</h3>
+<p class="q"><strong>Q:</strong> If the right channel is scaled by gain \(g \neq 1\) before summing, we have \(H(f) = 1 + g\,e^{-j2\pi f\tau}\). Find the minimum magnitude \(|H(f)|_{\min}\) and show that notches no longer reach zero when \(g \neq 1\).</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>\(|H(f)|^2 = \bigl|1 + g e^{-j2\pi f\tau}\bigr|^2 = \bigl(1 + g\cos(2\pi f\tau)\bigr)^2 + \bigl(g\sin(2\pi f\tau)\bigr)^2\).</li>
+  <li>Expanding: \(1 + 2g\cos(2\pi f\tau) + g^2\). So \(|H(f)| = \sqrt{1 + 2g\cos(2\pi f\tau) + g^2}\).</li>
+  <li>Minimum when \(\cos(2\pi f\tau) = -1\): \(|H(f)|_{\min} = \sqrt{1 - 2g + g^2} = |1 - g|\).</li>
+  <li>So the minimum is zero only when \(g = 1\). For \(g \neq 1\), notches are “filled” and the comb is less deep.</li>
+</ul>
+<hr>
+
+<h3>Question 1.3 (Code)</h3>
+<p class="q"><strong>Q:</strong> Write a short Python script that: (a) generates a mono mix from two channels with a given delay τ (in seconds), (b) plots the theoretical \(|H(f)|\) in dB vs frequency, and (c) marks the first three notch frequencies.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Use a small delay in samples \(D = \tau \cdot f_s\), compute \(H(f) = 1 + e^{-j2\pi f\tau}\), then \(|H(f)|_{\text{dB}} = 20\log_{10}(2|\cos(\pi f\tau)|)\), and plot with vertical lines at \(f_k = (2k+1)/(2\tau)\) for \(k = 0,1,2\).</p>
+<hr>
+
+<h3>Question 1.4 (Code + Interpretation)</h3>
+<p class="q"><strong>Q:</strong> Using the code from 1.3, set \(\tau = 50\,\mu\text{s}\) and \(f_s = 48\,\text{kHz}\). What is the first notch frequency and the comb spacing? How would you reduce combing in a real L/R→mono path?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>\(\tau = 50\,\mu\text{s} \Rightarrow f_0 = 1/(2\tau) = 10\,\text{kHz}\), \(\Delta f = 1/\tau = 20\,\text{kHz}\).</li>
+  <li>To reduce combing: align L and R in time (sample-accurate) before summing, or use a delay compensator on the earlier channel; ensure the same processing (SRC, EQ, etc.) on both channels to avoid extra phase/group-delay differences.</li>
+</ul>
+<hr>
+
+<h2>Topic 2: "Omni" vs "Boom" Microphones in Recording Names</h2>
+
+<h3>Question 2.1 (Theory)</h3>
+<p class="q"><strong>Q:</strong> In recording naming conventions, what do “Omni” and “Boom” refer to, and how do their typical polar patterns differ?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Omni</strong> refers to <strong>omnidirectional</strong> microphones: they capture sound from all directions (polar pattern is a circle in 2D). Names like “Omni L”, “Omni Room” indicate that mic’s role and/or position.</li>
+  <li><strong>Boom</strong> refers to the <strong>placement</strong> (boom pole) and often the <strong>mic type</strong> on it: usually a <strong>directional</strong> mic (cardioid, supercardioid, or shotgun) to focus on dialogue and reject off-axis noise. “Boom” in the name tells you it’s the main close dialogue mic.</li>
+  <li>So: “Omni” = polar pattern (pickup); “Boom” = form factor/placement (and usually directional). They are different dimensions of classification.</li>
+</ul>
+<hr>
+
+<h3>Question 2.2 (Theory + Naming)</h3>
+<p class="q"><strong>Q:</strong> Why might a session have both “Boom” and “Omni” tracks, and how would you use their names when editing or mixing?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>Boom: primary dialogue, directional, close; Omni: room/ambience or backup, less directional.</li>
+  <li>Names help you choose which track to use (e.g. use Boom for clarity, Omni for room tone or redundancy). Consistent naming (e.g. “Boom_01”, “Omni_L”, “Omni_R”) keeps sessions organized and makes automation/templates easier.</li>
+</ul>
+<hr>
+
+<h3>Question 2.3 (Math / Polar Pattern)</h3>
+<p class="q"><strong>Q:</strong> A simple cardioid pattern is often approximated by \(r(\theta) = \alpha + (1-\alpha)\cos\theta\) with \(0 \le \alpha \le 1\). What value of \(\alpha\) gives (a) pure omni, (b) pure figure‑8, and (c) cardioid? Sketch the meaning of \(\theta = 0^\circ\) vs \(180^\circ\).</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>\(\theta = 0^\circ\): front; \(\theta = 180^\circ\): rear.</li>
+  <li>(a) Omni: no dependence on \(\theta\) → \(r(\theta) = 1\) ⇒ \(\alpha = 1\), \((1-\alpha)\cos\theta = 0\).</li>
+  <li>(b) Figure‑8: null at \(90^\circ/270^\circ\), symmetric front/back with opposite sign → \(\alpha = 0\) gives \(r = \cos\theta\) (figure‑8).</li>
+  <li>(c) Cardioid: null at \(180^\circ\), so \(r(180^\circ) = \alpha - (1-\alpha) = 0\) ⇒ \(\alpha = 1/2\), hence \(r(\theta) = \tfrac{1}{2}(1 + \cos\theta)\).</li>
+</ul>
+<hr>
+
+<h3>Question 2.4 (Code)</h3>
+<p class="q"><strong>Q:</strong> Write a function that, given \(\alpha\), plots the polar pattern \(r(\theta) = \alpha + (1-\alpha)\cos\theta\) for \(\theta \in [0, 2\pi]\). Use it to plot omni, cardioid, and figure‑8.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Use <span class="code">numpy</span> for angles and <span class="code">matplotlib</span> polar plot; call with \(\alpha = 1\) (omni), \(\alpha = 0.5\) (cardioid), \(\alpha = 0\) (figure‑8).</p>
+<hr>
+
+<h2>Topic 3: ADSR Envelope — Theory and Implementations</h2>
+
+<h3>Question 3.1 (Theory)</h3>
+<p class="q"><strong>Q:</strong> What do Attack, Decay, Sustain, and Release mean in an ADSR envelope, and what is the difference between “sustain level” and “sustain time”?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Attack:</strong> time from note-on to peak amplitude.</li>
+  <li><strong>Decay:</strong> time from peak down to the sustain level.</li>
+  <li><strong>Sustain level:</strong> the level held while the key is held (not a time).</li>
+  <li><strong>Release:</strong> time from note-off (or leaving sustain level) down to zero.</li>
+  <li>So “sustain” is a <strong>level</strong>; the “sustain time” is simply how long the key is held (during which the envelope stays at the sustain level until release).</li>
+</ul>
+<hr>
+
+<h3>Question 3.2 (Math)</h3>
+<p class="q"><strong>Q:</strong> Model the envelope in segments: Attack (0 to \(A\)) linear rise, Decay (exponential to sustain level \(S\)), Sustain (constant \(S\)), Release (exponential to 0). Write expressions for \(e(t)\) during Attack and during Decay (from peak 1 to level \(S\) with time constant \(\tau_d\)).</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Attack</strong> (linear, 0 → 1 over time \(A\)):</li>
+</ul>
+<div class="block-math">\[
+e(t) = \frac{t}{A}, \quad 0 \le t \le A.
+\]</div>
+<ul>
+  <li><strong>Decay</strong> (exponential from 1 to \(S\), time constant \(\tau_d\); let \(t' = t - A\)):</li>
+</ul>
+<div class="block-math">\[
+e(t) = S + (1 - S)\, e^{-t'/\tau_d}, \quad t' \ge 0.
+\]</div>
+<p>So \(\tau_d\) controls how fast it settles toward \(S\); “decay time” is often defined as time to reach a certain fraction of the way from 1 to \(S\) (e.g. ~63% with one time constant).</p>
+<hr>
+
+<h3>Question 3.3 (Code)</h3>
+<p class="q"><strong>Q:</strong> Implement an ADSR envelope generator in Python: given sample rate, attack time, decay time, sustain level (0–1), and release time, output an envelope array for a note of given duration, with optional note-off time for release.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Build segment by segment: linear attack, exponential decay to sustain, flat sustain, then exponential release after note-off. Use \(e^{-n/(\tau f_s)}\) for exponential segments.</p>
+<hr>
+
+<h3>Question 3.4 (Code + Application)</h3>
+<p class="q"><strong>Q:</strong> Apply your ADSR envelope to a sine tone (e.g. 440 Hz) and play or plot the result. How would you change the envelope to make the sound more “pluck” vs “pad”?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Pluck:</strong> short attack, short decay, low sustain, short release (e.g. A=1 ms, D=50 ms, S=0.2, R=50 ms).</li>
+  <li><strong>Pad:</strong> longer attack, slow decay, high sustain, long release (e.g. A=200 ms, D=300 ms, S=0.8, R=500 ms). Code: multiply the sine by the envelope and listen or plot.</li>
+</ul>
+<hr>
+
+<h2>Topic 4: AGC (Automatic Gain Control) — Theory and Implementations</h2>
+
+<h3>Question 4.1 (Theory)</h3>
+<p class="q"><strong>Q:</strong> What is the purpose of AGC in a DSP chain, and what are the main parameters (e.g. target level, attack/release times, and possibly threshold)?</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><strong>Purpose:</strong> Keep perceived loudness or level roughly constant (e.g. for varying input levels or speech in noise), improve consistency for downstream processing or listening.</li>
+  <li><strong>Parameters:</strong> target level (or reference level); attack time (how fast gain increases when level is below target); release time (how fast gain decreases when level is above target); sometimes threshold (only apply AGC above/below a certain level) and max gain / max attenuation to avoid pumping and limit gain range.</li>
+</ul>
+<hr>
+
+<h3>Question 4.2 (Math)</h3>
+<p class="q"><strong>Q:</strong> A simple AGC uses a smoothed level estimate \(L[n] = \beta L[n-1] + (1-\beta)|x[n]|\) and gain \(G[n] = \text{Target} / (L[n] + \epsilon)\). Relate \(\beta\) to attack and release time constants (e.g. for \(0 < \beta < 1\)) when you want faster response for “level below target” than for “level above target”.</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>For a first-order smoother \(L[n] = \beta L[n-1] + (1-\beta) u[n]\), the step response has time constant \(\tau\) in samples: \(\tau = -1/\ln\beta \approx (1-\beta)^{-1}\) for \(\beta\) close to 1.</li>
+  <li>In seconds: \(\tau_{\text{sec}} = \tau / f_s\). So <strong>attack</strong> (gain-up) might use a smaller \(\tau\) (e.g. smaller \(\beta\)) and <strong>release</strong> (gain-down) a larger \(\tau\) (larger \(\beta\)) to avoid fast gain drops (pumping). So you can use two coefficients: \(\beta_a\) for attack and \(\beta_r\) for release, chosen from desired \(\tau_a\) and \(\tau_r\).</li>
+</ul>
+<hr>
+
+<h3>Question 4.3 (Code)</h3>
+<p class="q"><strong>Q:</strong> Implement a simple one-pole AGC: input buffer <span class="code">x</span>, target RMS (or peak) level, attack and release coefficients. Output <span class="code">y = G[n] * x[n]</span> with gain updated from a smoothed level estimate.</p>
+<p><strong>Solution (see <span class="code">workbook_code_exercises.py</span>):</strong> Compute level (e.g. RMS in a short window or smoothed peak); smooth with attack/release (e.g. use \(\beta_a\), \(\beta_r\) depending on whether level is above or below target); form \(G = \text{target} / (\text{level} + \epsilon)\), clamp G to [G_min, G_max]; multiply samples by G and output.</p>
+<hr>
+
+<h3>Question 4.4 (Code + Interpretation)</h3>
+<p class="q"><strong>Q:</strong> Feed a signal that steps from low level to high level and back. Plot input, gain \(G[n]\), and output. Explain how attack and release times affect the shape of \(G[n]\).</p>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li>When input level jumps up, gain should drop (release); when it drops, gain should rise (attack). Fast attack → G rises quickly when level goes down; slow release → G falls slowly when level goes up, reducing “pumping”. Plotting input, G, and output shows the AGC reacting to level changes and the effect of \(\tau_a\) and \(\tau_r\).</li>
+</ul>
+<hr>
+
+<h2>Code Exercises File</h2>
+<p>All code solutions are collected in <strong><span class="code">workbook_code_exercises.py</span></strong> (in this folder) so you can run them in order. Requirements: <span class="code">numpy</span>, <span class="code">matplotlib</span>; for playback (optional): <span class="code">sounddevice</span> or <span class="code">scipy.io.wavfile</span>.</p>
+<hr>
+<p><em>End of workbook.</em></p>
+
+</body>
+</html>
