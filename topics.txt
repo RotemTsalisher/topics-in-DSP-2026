@@ -1,3 +1,6 @@
 topics in dsp:
 
 - Comb filter effects while mixing 2 channels into a mono channel 
+- "Omni" vs "Boom" microphones in recordings names
+- ADSR Envelope filter -> theory and implementations
+- AGC (automatic gain control) -> theory and implementations
